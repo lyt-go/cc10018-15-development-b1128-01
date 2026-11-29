@@ -60,6 +60,23 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'water_quality'"
+              class="link"
+              type="button"
+              :data-testid="`errata-${row.id}`"
+              @click="openErrata(row)"
+            >
+              勘误
+            </button>
+            <RouterLink
+              v-if="meta.key === 'nutrient_monitor'"
+              class="link"
+              :data-testid="`review-${row.id}`"
+              :to="{ path: '/nutrient-workbench', query: { nutrient: String(row.id) } }"
+            >
+              复核重判
+            </RouterLink>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -86,6 +103,30 @@
       </form>
     </div>
 
+    <div v-if="showErrata" class="modal-backdrop" data-testid="errata-modal">
+      <form class="modal" @submit.prevent="submitErrata">
+        <h3>登记{{ meta.entity }}勘误</h3>
+        <p class="page-desc">
+          旧读数会保留为原始版本；修正保存为勘误重判单，只关联同站同次水样。
+        </p>
+        <label class="create-field">
+          <span>更正人</span>
+          <input v-model="errataCorrector" data-testid="errata-corrector" required />
+        </label>
+        <label v-for="field in meta.fields" :key="field" class="create-field">
+          <span>{{ field }}</span>
+          <input v-model="errataValues[field]" :data-testid="`errata-field-${field}`" />
+        </label>
+        <p v-if="errataMessage" class="error-text" data-testid="errata-message">{{ errataMessage }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="showErrata = false">取消</button>
+          <button class="btn primary" data-testid="submit-errata" type="submit" :disabled="creatingErrata">
+            {{ creatingErrata ? '提交中…' : '保存勘误' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -102,11 +143,14 @@ import {
   listEntries,
   moduleMeta,
   runAction as applyAction,
+  submitWaterCorrection,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+import { useRouter } from 'vue-router'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
+const router = useRouter()
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
@@ -115,6 +159,12 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const showErrata = ref(false)
+const creatingErrata = ref(false)
+const errataCorrector = ref('')
+const errataMessage = ref('')
+const errataValues = ref<Record<string, string>>({})
+const errataTargetId = ref<number | null>(null)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -162,6 +212,38 @@ async function submitCreate() {
     errorMessage.value = error instanceof Error ? error.message : '登记失败'
   } finally {
     creating.value = false
+  }
+}
+
+function openErrata(row: EntryRow) {
+  errataTargetId.value = Number(row.id)
+  errataCorrector.value = ''
+  errataMessage.value = ''
+  errataValues.value = Object.fromEntries(
+    meta.fields.map((field) => [field, String(row[field] ?? '')]),
+  )
+  showErrata.value = true
+}
+
+async function submitErrata() {
+  if (errataTargetId.value === null) return
+  creatingErrata.value = true
+  errataMessage.value = ''
+  try {
+    const result = await submitWaterCorrection(
+      errataTargetId.value,
+      errataValues.value,
+      errataCorrector.value,
+    )
+    if (!result.ok) throw new Error(result.message ?? '勘误登记失败')
+    errataMessage.value = result.message
+    showErrata.value = false
+    await reload()
+    router.push({ path: '/errata-workbench', query: { station: errataValues.value['监测站点'] ?? '' } })
+  } catch (error) {
+    errataMessage.value = error instanceof Error ? error.message : '勘误登记失败'
+  } finally {
+    creatingErrata.value = false
   }
 }
 

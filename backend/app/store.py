@@ -14,9 +14,21 @@ class Store:
         self._tables: dict[str, list[dict[str, Any]]] = {
             name: [dict(row) for row in rows] for name, rows in SEED_ROWS.items()
         }
+        # 勘误、重判单、复核等审计对象的独立集合。它们不是业务模块，不能计入
+        # overview 的 18 个模块，因此与 _tables 分开存放。
+        self._collections: dict[str, list[dict[str, Any]]] = {
+            "water_versions": [],
+            "water_corrections": [],
+            "errata_tickets": [],
+            "nutrient_reviews": [],
+            "review_events": [],
+        }
 
     def module_names(self) -> list[str]:
         return sorted(self._tables)
+
+    def collection(self, name: str) -> list[dict[str, Any]]:
+        return self._collections.setdefault(name, [])
 
     def rows(self, module: str) -> list[dict[str, Any]]:
         return self._tables.setdefault(module, [])

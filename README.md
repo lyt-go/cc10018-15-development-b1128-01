@@ -75,3 +75,33 @@ npm run dev
 - 每个模块仍保留独立`backend/app/services/<模块>.py`，用于承载各模块业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 水质勘误与营养盐复核重判
+
+水质读数可通过 `POST /api/water_quality/{id}/errata`（等价于
+`POST /api/errata/corrections`）登记勘误。规则：
+
+- 第一次勘误前会把原读数冻结成 `version_no=1` 的原始版本，原值与后续勘误版本
+  都保留；勘误保存为勘误重判单，确认时留下更正人、提交时间和新值。
+- 重判单只关联「同站 + 同次水样」，站名按完整字符串比较（`黄海主站` 与
+  `黄海分站` 不会互相包含），另一站同名日期的样本会被过滤。
+- 同一份勘误按内容指纹去重，连续提交两次只保留一张重判单。
+- 营养盐复核 `POST /api/nutrient/reviews` 只受理能唯一匹配同站同次水样的记录；
+  不匹配时返回 `code` 与 `expected_sample`（应处理的样本），跨站样本标记
+  `must_not_mix`。
+- 复核受理时冻结配对样本与适用版本；`POST /api/nutrient/reviews/{id}/reopen`
+  会同时给出第一次受理依据和当前待重判样本（他站样本不并入原站）。
+- 工作台：`GET /api/nutrient/workbench?nutrient_id=&ticket_id=&actor_station=`，
+  前端页面 `/nutrient-workbench`；勘误与重判页面 `/errata-workbench`。
+  页面状态由 query 参数承载，重开页面可回到当时的票据与复核状态。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/water_quality/{id}/errata` | 登记水质勘误并生成重判单 |
+| `GET /api/water_quality/{id}/trace` | 追溯原始读数、勘误版本、重判单与复核 |
+| `GET /api/errata/tickets` | 按站/水样/状态读取重判单 |
+| `POST /api/errata/tickets/{id}/open` | 打开重判（返回本次应使用样本并校验归属） |
+| `POST /api/errata/tickets/{id}/confirm` | 确认重判（留更正人、时间、新值） |
+| `GET /api/nutrient/workbench` | 营养盐工作台：水样记录、更正版本、复核与不匹配提示 |
+| `POST /api/nutrient/reviews` | 提交营养盐复核（同站同次水样） |
+| `POST /api/nutrient/reviews/{id}/reopen` | 重开复核：首次受理依据 + 当前待重判样本 |

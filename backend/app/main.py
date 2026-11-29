@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.routers.errata import router as errata_router
 from app.routers.pipeline import router as pipeline_router
 from app.store import store
 
@@ -23,9 +24,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# pipeline 路由必须放在 resource 之前单独注册，否则 /api/pipeline/analysis-chain
-# 会被 /api/{module}/{entry_id} 动态路由抢先匹配导致 422。
+# pipeline / errata 路由必须放在 resource 之前单独注册，否则
+# /api/pipeline/*、/api/errata/*、/api/nutrient/* 会被 /api/{module}/{entry_id}
+# 动态路由抢先匹配导致 422。
 app.include_router(pipeline_router)
+app.include_router(errata_router)
 
 @app.get("/api/health")
 def health() -> dict[str, object]:

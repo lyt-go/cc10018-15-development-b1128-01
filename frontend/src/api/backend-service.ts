@@ -59,3 +59,116 @@ export async function loadOverview(): Promise<OverviewResult> {
   if (!response.ok) throw new Error('运营概览读取失败')
   return await response.json()
 }
+
+// ---------------------------------------------------------------------------
+// 水质勘误 / 勘误重判单 / 营养盐复核
+// ---------------------------------------------------------------------------
+import type {
+  ErrataTicketDetail,
+  ErrataTicket,
+  LooseRecord,
+  NutrientWorkbench,
+  ReviewDetail,
+} from '@/data/types'
+
+async function readJson<T>(response: Response, fallback: string): Promise<T> {
+  if (!response.ok) {
+    let detail = fallback
+    try {
+      const payload = await response.json()
+      detail = payload?.detail ?? payload?.message ?? fallback
+    } catch {
+      // 保留默认提示
+    }
+    throw new Error(detail)
+  }
+  return (await response.json()) as T
+}
+
+export async function submitWaterCorrection(
+  waterId: number,
+  values: Record<string, string>,
+  corrector: string,
+): Promise<LooseRecord> {
+  const response = await request(`/api/water_quality/${waterId}/errata`, {
+    method: 'POST',
+    body: JSON.stringify({ values, corrector }),
+  })
+  return await readJson<LooseRecord>(response, '勘误登记失败')
+}
+
+export async function loadWaterTrace(waterId: number): Promise<LooseRecord> {
+  return await readJson<LooseRecord>(await request(`/api/water_quality/${waterId}/trace`), '水质追溯读取失败')
+}
+
+export async function listErrataTickets(station?: string): Promise<ErrataTicket[]> {
+  const query = station ? `?station=${encodeURIComponent(station)}` : ''
+  const payload = await readJson<{ items: ErrataTicket[] }>(
+    await request(`/api/errata/tickets${query}`), '重判单读取失败')
+  return payload.items
+}
+
+export async function loadErrataTicket(ticketId: number): Promise<ErrataTicketDetail> {
+  return await readJson<ErrataTicketDetail>(
+    await request(`/api/errata/tickets/${ticketId}`), '重判单读取失败')
+}
+
+export async function openErrataTicket(
+  ticketId: number,
+  actorStation: string,
+): Promise<ErrataTicketDetail> {
+  return await readJson<ErrataTicketDetail>(
+    await request(`/api/errata/tickets/${ticketId}/open`, {
+      method: 'POST',
+      body: JSON.stringify({ actor_station: actorStation }),
+    }), '打开重判失败')
+}
+
+export async function confirmErrataTicket(
+  ticketId: number,
+  actorStation: string,
+  corrector: string,
+  decision = '重判通过',
+): Promise<LooseRecord> {
+  return await readJson<LooseRecord>(
+    await request(`/api/errata/tickets/${ticketId}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ actor_station: actorStation, corrector, decision }),
+    }), '重判确认失败')
+}
+
+export async function loadNutrientWorkbench(
+  nutrientId: number,
+  options: { ticketId?: number; actorStation?: string } = {},
+): Promise<NutrientWorkbench> {
+  const params = new URLSearchParams({ nutrient_id: String(nutrientId) })
+  if (options.ticketId) params.set('ticket_id', String(options.ticketId))
+  if (options.actorStation) params.set('actor_station', options.actorStation)
+  return await readJson<NutrientWorkbench>(
+    await request(`/api/nutrient/workbench?${params.toString()}`), '营养盐工作台读取失败')
+}
+
+export async function submitNutrientReview(payload: LooseRecord): Promise<ReviewDetail> {
+  return await readJson<ReviewDetail>(
+    await request('/api/nutrient/reviews', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }), '复核提交失败')
+}
+
+export async function loadNutrientReviews(nutrientId: number): Promise<ReviewDetail[]> {
+  const payload = await readJson<{ items: ReviewDetail[] }>(
+    await request(`/api/nutrient/reviews?nutrient_id=${nutrientId}`), '复核列表读取失败')
+  return payload.items
+}
+
+export async function reopenNutrientReview(
+  reviewId: number,
+  actorStation: string,
+): Promise<ReviewDetail> {
+  return await readJson<ReviewDetail>(
+    await request(`/api/nutrient/reviews/${reviewId}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({ actor_station: actorStation }),
+    }), '复核重开失败')
+}
